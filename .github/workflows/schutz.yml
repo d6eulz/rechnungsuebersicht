@@ -1,0 +1,15 @@
+name: Keine Dokumente im Repository
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  pruefen:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Nach Dokumenten suchen
+        run: |
+          if git ls-files | grep -iE '\.(docx?|docm|dotx?|xlsx?|xlsm|pdf|rtf|odt|csv|zip|png|jpe?g)$'; then
+            echo "::error::Dokument gefunden. Bei Patientendaten das Repository sofort auf privat stellen und den Datenschutzbeauftragten informieren."
+            exit 1
+          fi
