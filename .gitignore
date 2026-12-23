@@ -1,0 +1,13 @@
+# Schutz vor versehentlichem Hochladen von Patientendaten
+*.[dD][oO][cC]*
+*.[dD][oO][tT]*
+*.[xX][lL][sS]*
+*.[pP][dD][fF]
+*.[rR][tT][fF]
+*.[oO][dD][tT]
+*.[cC][sS][vV]
+*.[zZ][iI][pP]
+*.[pP][nN][gG]
+*.[jJ][pP]*[gG]
+~$*
+__pycache__/

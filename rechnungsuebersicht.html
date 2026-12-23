@@ -1,0 +1,722 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-zwUSyuUzlVwVnnbD0FsGh1bZMTxAdSCQwhandtczA88='; style-src 'sha256-jiVd8oJLzUK+WDKfsvAMB8OYnPbmXkjvYS/iNwGcOak='; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rechnungsübersicht</title>
+<style>
+:root{--ink:#17262b;--soft:#52656b;--line:#cfd9da;--bg:#eef2f1;--card:#fff;--acc:#0b5c63;--warn:#8a4b00;--warnbg:#fff3df}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Segoe UI",system-ui,-apple-system,sans-serif}
+main{max-width:1120px;margin:0 auto;padding:28px 20px 60px}
+header{display:flex;flex-wrap:wrap;gap:8px 24px;align-items:center;justify-content:space-between;margin-bottom:20px}
+h1{font-size:1.7rem;margin:0;letter-spacing:-.01em}
+h2{font-size:1.15rem;margin:0 0 12px}
+h3{font-size:1rem;margin:0}
+p{margin:0 0 10px}
+.soft{color:var(--soft);font-size:.92rem}
+section{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:20px;margin-bottom:16px}
+button{font:inherit;padding:7px 14px;border-radius:6px;border:1px solid var(--acc);background:#fff;color:var(--acc);cursor:pointer}
+button:hover{background:#e6f0f0}
+button.main{background:var(--acc);color:#fff;font-weight:600}
+button.main:hover{background:#08484e}
+button:disabled{opacity:.5;cursor:not-allowed}
+button:focus-visible,input:focus-visible{outline:3px solid #58a6ad;outline-offset:1px}
+input{font:inherit;color:inherit}
+input[type=text],input[type=date]{padding:5px 8px;border:1px solid #9fb0b3;border-radius:5px;background:#fff;width:100%}
+.drop{border:2px dashed #8fa9ac;border-radius:8px;padding:26px;text-align:center}
+.drop.over{border-color:var(--acc);background:#e6f0f0}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:end}
+.drop .row{justify-content:center}
+.row label{font-size:.9rem;color:var(--soft)}
+.scroll{overflow:auto;max-height:560px;border:1px solid var(--line);border-radius:6px}
+table{border-collapse:collapse;width:100%}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:.86rem;color:var(--soft);font-weight:600}
+#pruef th{position:sticky;top:0;background:#f6f9f8;z-index:1}
+#pruef table{min-width:940px}
+#pruef td:first-child{max-width:190px;overflow-wrap:anywhere;font-size:.88rem}
+.num{text-align:right;font-variant-numeric:tabular-nums}
+tr.check{background:var(--warnbg)}
+tr.out td{color:#7b8a8e}
+.msg{color:var(--warn);font-size:.88rem}
+.good{color:#1c6b3c;font-size:.88rem}
+.act{white-space:nowrap}
+.act button{padding:4px 9px;font-size:.88rem;margin:0 4px 4px 0}
+.note{border-left:4px solid var(--warn);background:var(--warnbg);padding:10px 14px;margin:0 0 12px}
+.pat{border-top:1px solid var(--line);padding:14px 0}
+.pat>div{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;justify-content:space-between}
+.pat label{display:flex;gap:9px;align-items:center;font-weight:600}
+.pat table{max-width:520px;margin-top:8px}
+.pat td,.pat th{padding:4px 10px}
+.sum td{font-weight:700;border-bottom:0}
+</style>
+</head>
+<body>
+<main>
+<header>
+<div><h1>Rechnungsübersicht</h1><div class="soft">Arbeitet nur auf diesem Computer. Beim Schließen des Fensters ist alles gelöscht.</div></div>
+<button id="leeren">Alles löschen</button>
+</header>
+
+<section>
+<h2>1. Rechnungen auswählen</h2>
+<div class="drop" id="drop">
+<p>Word-Rechnungen (.doc oder .docx) hierher ziehen</p>
+<div class="row"><button class="main" id="bDatei">Dateien auswählen</button><button id="bOrdner">Ganzen Ordner auswählen</button></div>
+<input type="file" id="fDatei" multiple accept=".doc,.docx" hidden>
+<input type="file" id="fOrdner" webkitdirectory hidden>
+</div>
+<p class="soft" id="lade" role="status"></p>
+</section>
+
+<section id="pruef" hidden>
+<h2>2. Erkannte Angaben prüfen</h2>
+<p id="pInfo"></p>
+<div class="scroll"><table><thead><tr><th>Datei</th><th>Name (Nachname, Vorname)</th><th class="geb">Geburtsdatum</th><th>Rechnungsdatum</th><th>Betrag in €</th><th>Hinweis</th><th></th></tr></thead><tbody id="zeilen"></tbody></table></div>
+</section>
+
+<section id="erg" hidden>
+<h2>3. Übersicht erstellen</h2>
+<div id="aehnlich"></div>
+<p class="note" id="sperre"></p>
+<div class="row"><button class="main" id="export">Word-Dokument erstellen</button>
+<label><input type="checkbox" id="seite"> Jeden Patienten auf einer neuen Seite beginnen</label></div>
+<p class="soft" id="gesamt"></p>
+<div id="patienten"></div>
+</section>
+</main>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const DATUMSFELD = '\uE000'; // markiert Word-Felder, deren Datum sich beim Öffnen selbst ändert
+
+/* ---------- .docx lesen ---------- */
+async function unzip(buf) {
+  const v = new DataView(buf), u = new Uint8Array(buf);
+  let e = u.length - 22;
+  while (e >= 0 && v.getUint32(e, true) !== 0x06054b50) e--;
+  if (e < 0) throw Error('Datei ist beschädigt');
+  const out = {};
+  let p = v.getUint32(e + 16, true);
+  for (let n = v.getUint16(e + 10, true); n > 0; n--) {
+    const len = v.getUint16(p + 28, true);
+    const name = new TextDecoder().decode(u.subarray(p + 46, p + 46 + len));
+    out[name] = { m: v.getUint16(p + 10, true), size: v.getUint32(p + 20, true), off: v.getUint32(p + 42, true) };
+    p += 46 + len + v.getUint16(p + 30, true) + v.getUint16(p + 32, true);
+  }
+  return { names: Object.keys(out), async text(name) {
+    const f = out[name], s = f.off + 30 + v.getUint16(f.off + 26, true) + v.getUint16(f.off + 28, true);
+    let data = new Blob([u.subarray(s, s + f.size)]);
+    if (f.m) data = data.stream().pipeThrough(new DecompressionStream('deflate-raw'));
+    return new Response(data).text();
+  } };
+}
+
+// Zeilen einer Tabelle: Absätze gleicher Höhe nebeneinander, Zellen durch Tab getrennt
+function rowLines(cells) {
+  const n = Math.max(0, ...cells.map(c => c.length)), out = [];
+  for (let i = 0; i < n; i++) out.push(cells.map(c => c[i] || '').join('\t'));
+  return out;
+}
+
+function xmlLines(xml) {
+  const doc = new DOMParser().parseFromString(xml, 'application/xml');
+  if (doc.getElementsByTagName('parsererror').length) throw Error('Datei ist beschädigt');
+  const boxes = [];
+  const isDate = s => /^\s*(DATE|TIME|SAVEDATE|PRINTDATE)\b/i.test(s) ? DATUMSFELD : '';
+  function para(p) {
+    let t = '', instr = '';
+    const walk = n => {
+      for (const c of n.children) {
+        switch (c.localName) {
+          case 't': t += c.textContent; break;
+          case 'tab': t += '\t'; break;
+          case 'br': case 'cr': t += '\n'; break;
+          case 'noBreakHyphen': t += '-'; break;
+          case 'instrText': instr += c.textContent; break;
+          case 'fldChar': {
+            const k = c.getAttribute('w:fldCharType');
+            if (k === 'begin') instr = ''; else if (k === 'separate') t += isDate(instr);
+            break;
+          }
+          case 'fldSimple': t += isDate(c.getAttribute('w:instr') || ''); walk(c); break;
+          case 'txbxContent': boxes.push(...blocks(c)); break;
+          case 'pPr': case 'rPr': case 'del': case 'moveFrom': case 'Fallback': break;
+          default: walk(c);
+        }
+      }
+    };
+    walk(p);
+    return t.split('\n');
+  }
+  function find(n, name) { // direkte Zeilen/Zellen, auch in Inhaltssteuerelementen
+    const r = [];
+    for (const c of n.children) {
+      if (c.localName === name) r.push(c);
+      else if (['sdt', 'sdtContent', 'customXml', 'ins'].includes(c.localName)) r.push(...find(c, name));
+    }
+    return r;
+  }
+  function blocks(n) {
+    const r = [];
+    for (const c of n.children) {
+      if (c.localName === 'p') r.push(...para(c));
+      else if (c.localName === 'tbl') for (const tr of find(c, 'tr')) r.push(...rowLines(find(tr, 'tc').map(blocks)));
+      else if (!/Pr$|^del$|^moveFrom$/.test(c.localName)) r.push(...blocks(c));
+    }
+    return r;
+  }
+  const main = blocks(doc.documentElement);
+  return main.concat(boxes);
+}
+
+async function readDocx(buf) {
+  const z = await unzip(buf);
+  if (!z.names.includes('word/document.xml')) throw Error('Kein Word-Dokument');
+  const lines = xmlLines(await z.text('word/document.xml'));
+  for (const n of z.names.filter(n => /^word\/(header|footer)\d*\.xml$/.test(n))) lines.push('', ...xmlLines(await z.text(n)));
+  return lines;
+}
+
+/* ---------- .doc (Word 97-2003) lesen ---------- */
+function readDoc(buf) {
+  const v = new DataView(buf), u = new Uint8Array(buf);
+  const ss = 1 << v.getUint16(30, true), ms = 1 << v.getUint16(32, true), END = 0xFFFFFFFA;
+  const at = s => (s + 1) * ss;
+  const difat = [];
+  for (let i = 0; i < 109; i++) difat.push(v.getUint32(76 + 4 * i, true));
+  for (let s = v.getUint32(68, true), g = 0; s < END && g++ < 1e4; s = v.getUint32(at(s) + ss - 4, true))
+    for (let i = 0; i < ss / 4 - 1; i++) difat.push(v.getUint32(at(s) + 4 * i, true));
+  const fat = [];
+  for (const s of difat) if (s < END) for (let i = 0; i < ss / 4; i++) fat.push(v.getUint32(at(s) + 4 * i, true));
+  function chain(start, table, size, src, pos, len) {
+    const parts = [];
+    for (let s = start, g = 0; s < END && g++ <= table.length; s = table[s]) parts.push(src.subarray(pos(s), pos(s) + size));
+    const r = new Uint8Array(parts.length * size);
+    parts.forEach((p, i) => r.set(p, i * size));
+    return len === undefined ? r : r.slice(0, len);
+  }
+  const big = (s, len) => chain(s, fat, ss, u, at, len);
+  const dir = big(v.getUint32(48, true)), dv = new DataView(dir.buffer), ent = {};
+  for (let p = 0; p + 128 <= dir.length; p += 128) {
+    const n = dv.getUint16(p + 64, true);
+    if (n > 2) ent[new TextDecoder('utf-16le').decode(dir.subarray(p, p + n - 2))] = { s: dv.getUint32(p + 116, true), len: dv.getUint32(p + 120, true) };
+  }
+  if (ent.EncryptedPackage) throw Error('Datei ist mit einem Kennwort geschützt');
+  if (!ent.WordDocument) throw Error('Kein Word-Dokument');
+  const mfb = big(v.getUint32(60, true)), mfv = new DataView(mfb.buffer), mfat = [];
+  for (let i = 0; i + 4 <= mfb.length; i += 4) mfat.push(mfv.getUint32(i, true));
+  const root = big(ent['Root Entry'].s);
+  const stream = n => {
+    const e = ent[n];
+    if (!e) return new Uint8Array(0);
+    return e.len < v.getUint32(56, true) ? chain(e.s, mfat, ms, root, s => s * ms, e.len) : big(e.s, e.len);
+  };
+  const wd = stream('WordDocument'), w = new DataView(wd.buffer), flags = w.getUint16(10, true);
+  if (w.getUint16(2, true) < 193) throw Error('Sehr altes Word-Format, bitte in Word als .docx speichern');
+  if (flags & 0x100) throw Error('Datei ist mit einem Kennwort geschützt');
+  const tb = stream(flags & 0x200 ? '1Table' : '0Table'), t = new DataView(tb.buffer);
+  const data = stream('Data'), d = new DataView(data.buffer);
+
+  // Absatzmerkmale: gehört ein Absatz zu einer Tabelle, endet hier eine Tabellenzeile?
+  const paps = [];
+  function props(view, p, end, r) {
+    while (p + 2 <= end) {
+      const op = view.getUint16(p, true); p += 2;
+      if (op === 0x2416) r.tab = view.getUint8(p) > 0;
+      if (op === 0x2417) r.ttp = view.getUint8(p) > 0;
+      if ((op === 0x6646 || op === 0x6645) && data.length) {
+        const o = view.getUint32(p, true);
+        if (o + 2 <= data.length) props(d, o + 2, Math.min(data.length, o + 2 + d.getUint16(o, true)), r);
+      }
+      const k = op >> 13;
+      p += k < 2 ? 1 : k === 3 ? 4 : k === 7 ? 3 : k === 6 ? (op === 0xD608 ? view.getUint16(p, true) + 1 : view.getUint8(p) + 1) : 2;
+    }
+  }
+  const pb = w.getUint32(0x102, true), pn = (w.getUint32(0x106, true) - 4) / 8;
+  for (let i = 0; i < pn; i++) {
+    const pg = (t.getUint32(pb + 4 * (pn + 1) + 4 * i, true) & 0x3FFFFF) * 512, runs = wd[pg + 511];
+    for (let j = 0; j < runs; j++) {
+      const r = { a: w.getUint32(pg + 4 * j, true), b: w.getUint32(pg + 4 * j + 4, true) };
+      const o = wd[pg + 4 * (runs + 1) + 13 * j] * 2;
+      if (o) {
+        let q = pg + o, cb = wd[q++], len = 2 * cb - 1;
+        if (!cb) len = 2 * wd[q++];
+        try { props(w, q + 2, q + len, r); } catch (x) { /* unbekanntes Merkmal */ }
+      }
+      paps.push(r);
+    }
+  }
+  paps.sort((x, y) => x.a - y.a);
+  const papAt = fc => {
+    let lo = 0, hi = paps.length - 1;
+    while (lo <= hi) { const m = (lo + hi) >> 1; if (fc < paps[m].a) hi = m - 1; else if (fc >= paps[m].b) lo = m + 1; else return paps[m]; }
+    return {};
+  };
+
+  // Textstücke in Dokumentreihenfolge
+  let p = w.getUint32(0x1A2, true);
+  while (tb[p] === 1) p += 3 + t.getUint16(p + 1, true);
+  if (tb[p] !== 2) throw Error('Datei ist beschädigt');
+  const n = (t.getUint32(p + 1, true) - 4) / 12; p += 5;
+  const cp1252 = new TextDecoder('windows-1252'), utf16 = new TextDecoder('utf-16le');
+  let text = ''; const pos = [];
+  for (let i = 0; i < n; i++) {
+    const len = t.getUint32(p + 4 * i + 4, true) - t.getUint32(p + 4 * i, true);
+    const fc = t.getUint32(p + 4 * (n + 1) + 8 * i + 2, true), one = fc & 0x40000000;
+    const s = one ? (fc & 0x3FFFFFFF) / 2 : fc;
+    text += one ? cp1252.decode(wd.subarray(s, s + len)) : utf16.decode(wd.subarray(s, s + 2 * len), { stream: false });
+    for (let k = 0; k < len; k++) pos.push(s + (one ? k : 2 * k));
+  }
+  const c = o => w.getUint32(o, true);
+  const iFtn = c(0x4C), iHdr = iFtn + c(0x50), iAtn = iHdr + c(0x54) + c(0x58), iTxb = iAtn + c(0x5C) + c(0x60);
+  const known = paps.some(r => r.ttp);
+  function story(a, b) {
+    const lines = []; let para = '', cell = [], cells = [], field = [], prev = '';
+    const row = () => { if (cell.length) cells.push(cell); lines.push(...rowLines(cells)); cell = []; cells = []; };
+    for (let i = a; i < b && i < text.length; i++) {
+      const ch = text[i], x = ch.charCodeAt(0);
+      if (x === 0x13) { field.push(''); continue; }
+      if (x === 0x14) { if (/^\s*(DATE|TIME|SAVEDATE|PRINTDATE)\b/i.test(field.at(-1) || '')) para += DATUMSFELD; if (field.length) field[field.length - 1] = null; continue; }
+      if (x === 0x15) { field.pop(); continue; }
+      if (field.some(f => f !== null)) { if (field.at(-1) !== null) field[field.length - 1] += ch; continue; }
+      if (x === 7) {
+        const ttp = known ? papAt(pos[i]).ttp : prev === '\x07' && !para;
+        if (ttp) row(); else { cell.push(...para.split('\n')); cells.push(cell); cell = []; }
+        para = '';
+      } else if (x === 13 || x === 12) {
+        if (papAt(pos[i]).tab) cell.push(...para.split('\n')); else { if (cells.length || cell.length) row(); lines.push(...para.split('\n')); }
+        para = '';
+      } else if (x === 11) para += '\n';
+      else if (x === 30) para += '-';
+      else if (x === 9 || x >= 32) para += ch;
+      prev = ch;
+    }
+    if (para) cell.push(para);
+    row();
+    return lines;
+  }
+  return [...story(0, iFtn), ...story(iTxb, text.length), '', ...story(iHdr, iAtn)];
+}
+
+async function readWord(file) {
+  if (file.size > 5e7) throw Error('Datei ist zu groß');
+  const buf = await file.arrayBuffer(), h = new Uint8Array(buf.slice(0, 5));
+  let lines;
+  if (h[0] === 0x50 && h[1] === 0x4B) lines = await readDocx(buf);
+  else if (h[0] === 0xD0 && h[1] === 0xCF) lines = readDoc(buf);
+  else throw Error('Kein lesbares Word-Format, bitte in Word als .docx speichern');
+  return lines.map(l => l.normalize('NFC').replace(/[\u00a0\u2007]/g, ' ').replace(/\u00ad/g, '').replace(/ +/g, ' ').trimEnd()).filter(l => l.trim());
+}
+
+/* ---------- Angaben erkennen ---------- */
+const MON = ['jan', 'feb', 'mär', 'apr', 'mai', 'jun', 'jul', 'aug', 'sep', 'okt', 'nov', 'dez'];
+const DATE = '(?:\\d{1,2}\\. ?\\d{1,2}\\. ?(?:\\d{4}|\\d{2})(?!\\d)|\\d{1,2}\\. ?(?:Jan|Feb|Mär|Mrz|Apr|Mai|Jun|Jul|Aug|Sep|Okt|Nov|Dez)[a-zä]*\\.? \\d{4}|\\d{4}-\\d{2}-\\d{2})';
+const two = n => String(n).padStart(2, '0');
+function iso(s) {
+  if (!s) return '';
+  let y, m, d, r;
+  if ((r = /(\d{4})-(\d\d)-(\d\d)/.exec(s))) [, y, m, d] = r;
+  else if ((r = /(\d{1,2})\. ?(\d{1,2})\. ?(\d{4}|\d{2})/.exec(s))) {
+    [, d, m, y] = r;
+    if (y.length === 2) { y = 2000 + +y; if (y > new Date().getFullYear() + 1) y -= 100; }
+  } else if ((r = /(\d{1,2})\. ?([a-zä]+)\.? (\d{4})/i.exec(s))) {
+    d = r[1]; y = r[3]; m = MON.indexOf(r[2].slice(0, 3).toLowerCase().replace('mrz', 'mär')) + 1;
+  } else return '';
+  const t = new Date(Date.UTC(+y, m - 1, +d));
+  return t.getUTCMonth() === m - 1 && t.getUTCDate() === +d ? `${y}-${two(m)}-${two(d)}` : '';
+}
+const deDate = i => i ? i.split('-').reverse().join('.') : '';
+
+const PART = /^(von|vom|van|de|der|den|dem|zu|zum|zur|del|della|di|da|dos|al|el|ten|ter|le|la)$/i;
+const NONAME = /^(rechnung|diagnos|praxis|stra(ß|ss)e|gmbh|versicher|kranken|telefon|tel|fax|datum|nr|nummer|geburt|geb|betrag|summe|behandl|adresse|anschrift|name|vorname|nachname|patient|privat|selbst|unbekannt|siehe|leistung|icd|goä|gebüh|zeitraum|vom|für|ihre?|sehr|und|oder|e-mail|seite|iban|steuer|kunde|zahl|akut|chron|verdacht|zustand|infekt|schmerz|\p{L}+itis$)/iu;
+const TITLE = /^(herrn?|frau|fräulein|dr|prof|med|dent|dipl|ing|mag|phil|jur|rer|nat|h|c|familie|fam|kind)[.\-]*$/i;
+const cap = w => w.length > 1 && w === w.toUpperCase() ? w.toLowerCase().replace(/(^|[-'’])\p{L}/gu, x => x.toUpperCase()) : w;
+// liefert "Nachname, Vorname" oder ''
+function parseName(raw) {
+  let s = (raw || '').replaceAll(DATUMSFELD, '').trim()
+    .split(/\t|\(|;|\*|\d|\s[-–|]\s|,?\s*\b(?:geb\b|geboren|geburts|wohnhaft|diagnos)/i)[0].trim().replace(/[,.:]+$/, '');
+  const strip = x => x.trim().split(/\s+/).filter(w => w && !TITLE.test(w) && !/^(dr|prof|dipl)\./i.test(w));
+  const ok = ws => ws.length && ws.every(w => PART.test(w) || (/^\p{Lu}[\p{L}'’.\-]*$/u.test(w) && !NONAME.test(w)));
+  const parts = s.split(',').map(strip).filter(a => a.length);
+  if (parts.length > 2 || !parts.length || !parts.every(ok)) return '';
+  let last, first;
+  if (parts.length === 2) [last, first] = parts;
+  else {
+    const w = parts[0];
+    if (w.length < 2 || w.length > 6) return '';
+    const up = x => x.length > 1 && x === x.toUpperCase();
+    if (up(w[0]) && !up(w.at(-1))) { let k = 1; while (up(w[k])) k++; last = w.slice(0, k); first = w.slice(k); }
+    else { let k = w.length - 1; while (k > 1 && PART.test(w[k - 1])) k--; last = w.slice(k); first = w.slice(0, k); }
+  }
+  return `${last.map(cap).join(' ')}, ${first.map(cap).join(' ')}`;
+}
+
+function money(s) { // Text -> Cent
+  const neg = /^\s*[-–−]|[-–−]\s*(€|EUR)?\s*$/.test(s.replace(/,[-–]+/, ',00'));
+  let t = s.replace(/,[-–]+/, ',00').replace(/[^\d.,]/g, '');
+  const dec = /[.,](\d{2})$/.exec(t);
+  const whole = (dec ? t.slice(0, -3) : t).replace(/[.,]/g, '');
+  if (!/\d/.test(t)) return null;
+  const c = (+whole) * 100 + (dec ? +dec[1] : 0);
+  return neg ? -c : c;
+}
+const NUM = "\\d{1,3}(?:[.'\\u202f]\\d{3})+(?:,\\d{2}|,[-–]{1,2})?|\\d+(?:,\\d{2}|,[-–]{1,2})?|\\d+\\.\\d{2}";
+function amounts(s) {
+  const out = [], re = new RegExp(`((?:€|EUR|Euro) ?)?([-–−] ?)?(?<![\\d.,])(${NUM})(?![\\d]|[.,]\\d)( ?[-–−](?= ?(?:€|EUR|$)))?( ?(?:€|EUR|Euro)(?!\\p{L}))?`, 'giu');
+  for (const m of s.matchAll(re)) {
+    const cur = !!(m[1] || m[5]);
+    if (!cur && !/,(\d{2}|[-–]+)$/.test(m[3])) continue;
+    if (/^ ?(%|Uhr|Pkt|Punkte)/i.test(s.slice(m.index + m[0].length))) continue;
+    out.push({ c: money((m[2] || '') + m[3] + (m[4] || '')), cur, split: /\d $/.test(s.slice(0, m.index)) && /^\d{3}\D/.test(m[3]) && !m[1], i: m.index });
+  }
+  return out;
+}
+
+const NAMELABEL = /(?:^|[\t ])(?:Patient(?:\/-?in|\*in|:in|\(in\)|in|en)?(?:[- ]?name)?|Name (?:des|der) (?:Patient(?:en|in)(?:\/-?in)?|Versicherten)|(?:Nach|Zu)?name, ?Vorname|Vor-? ?(?:und|u\.|&) ?(?:Nach|Zu)name|Vorname,? ?(?:Nach|Zu)?name|Behandelte Person|Versicherte(?:\/?r)?(?: Person)?)(?: ?\([^)]*\))?(?:[ \t]*:[ \t]*|[\t ]+|$)(.*)$/i;
+function analyse(lines) {
+  const issues = [], note = (f, t) => issues.push({ f, t });
+  const next = (i, label) => { // Wert steht unter der Beschriftung
+    if (i + 1 >= lines.length) return '';
+    const k = lines[i].slice(0, label).split('\t').length - 1, c = lines[i + 1].split('\t');
+    return c[k] || (c.length === 1 ? c[0] : '');
+  };
+
+  // Name
+  let name = '', src = '';
+  for (let i = 0; i < lines.length && !name; i++) {
+    const m = NAMELABEL.exec(lines[i]);
+    if (m) name = parseName(m[1]) || parseName(next(i, m.index + (/^\s/.test(m[0]) ? 1 : 0)));
+  }
+  if (!name) {
+    const get = re => { for (const l of lines) { const m = re.exec(l); if (m) return m[1].trim(); } return ''; };
+    const f = get(/(?:^|\t)Vorname[ \t]*:?[ \t]+([^\t:]+)/i), l = get(/(?:^|\t)(?:Nachname|Familienname|Zuname|Name)[ \t]*:?[ \t]+([^\t:]+)/i);
+    if (l) name = f ? parseName(`${l}, ${f}`) : parseName(l);
+  }
+  if (!name) for (const l of lines) {
+    const m = /(?:Behandlung (?:von|Ihre[rs] \p{L}+)|Rechnung für|Leistungen für)[: ]+(.*)$/iu.exec(l);
+    if (m && (name = parseName(m[1]))) break;
+  }
+  if (!name) for (let i = 0; i < lines.length && !name; i++) {
+    const cell = lines[i].split('\t')[0].trim(), m = /^(?:An )?(Herrn?|Frau|Familie|Fam\.)(?: (.*))?$/.exec(cell);
+    const zip = lines.slice(i + 1, i + 6).some(l => /^(D-)?\d{5} \p{Lu}/u.test(l));
+    if (m && zip) {
+      name = parseName(m[2] || '') || parseName((lines[i + 1] || '').split('\t')[0]);
+      if (name) { src = 'adr'; if (/^Fam/.test(m[1])) note('name', 'Rechnung geht an eine Familie, Patient prüfen'); }
+    }
+  }
+  if (!name) for (let i = 0; i + 2 < lines.length && !name; i++) {
+    const c = k => lines[i + k].split('\t')[0].trim();
+    if (/^(D-)?\d{5} \p{Lu}/u.test(c(2)) && /\d+ ?[a-z]?$/i.test(c(1)) && (name = parseName(c(0)))) note('name', 'Name nur aus Adresse vermutet');
+  }
+  if (src === 'adr' && lines.some(l => /Ihre[rsnm]?\s+(Sohn|Tochter|Kind)/i.test(l))) note('name', 'Empfänger ist evtl. nicht der Patient');
+
+  // Geburtsdatum, nur zur Unterscheidung gleicher Namen
+  let birth = '';
+  for (let i = 0; i < lines.length && !birth; i++) {
+    const m = /\b(?:geb\.?(?: am)?|geboren(?: am)?|Geburtsdatum|Geb\.?-?Dat(?:um|\.))/i.exec(lines[i]);
+    if (m) birth = iso((new RegExp('^[^\\d]{0,12}(' + DATE + ')', 'i').exec(lines[i].slice(m.index + m[0].length)) || new RegExp('^\\s*(' + DATE + ')', 'i').exec(next(i, m.index)) || [])[1]);
+  }
+
+  // Rechnungsdatum
+  const dates = [];
+  const collect = (re, tier, below) => lines.forEach((l, i) => {
+    const m = re.exec(l);
+    if (!m) return;
+    const end = m.index + m[0].length;
+    const d = new RegExp('^[^\\p{L}\\d]{0,12}(' + DATE + ')', 'iu').exec(l.slice(end)) || below && new RegExp('^\\s*\\uE000?\\s*(' + DATE + ')', 'i').exec(next(i, m.index + (/^\s/.test(m[0]) ? 1 : 0)));
+    if (d && iso(d[1])) dates.push({ d: iso(d[1]), tier, auto: d[0].includes(DATUMSFELD) });
+  });
+  collect(/(?:Rechnungs?-?datum|Datum der Rechnung|R(?:e|g|echn)\.?-?Datum|Ausstellungsdatum|Rechnung(?:\s+Nr\.?\s*\S+)? vom)/i, 1, true);
+  if (!dates.length) collect(/(?:^|[\t ])Datum/i, 2);
+  if (!dates.length) for (const l of lines) {
+    const m = new RegExp('(?:^|\\t)\\p{Lu}[\\p{L} .\\-/]{1,40}, ?(?:den |am )?(\\uE000?' + DATE + ')\\s*$', 'u').exec(l);
+    if (m && !/geb|gebor/i.test(m[0]) && iso(m[1])) dates.push({ d: iso(m[1]), tier: 3, auto: m[1].includes(DATUMSFELD) });
+  }
+  if (!dates.length) {
+    collect(/(?:^|[\t ])Datum/i, 4, true); // Spalte „Datum“ kann auch ein Behandlungsdatum sein
+    if (dates.length) note('date', 'Datum nicht als Rechnungsdatum bezeichnet');
+  }
+  let date = dates.length ? dates[0].d : '';
+  if (new Set(dates.map(x => x.d)).size > 1) note('date', 'Mehrere Rechnungsdaten gefunden');
+  if (dates.length && dates[0].auto) note('date', 'Datum ist ein automatisches Word-Feld und kann falsch sein');
+  if (!date) {
+    const all = new Set();
+    for (const l of lines) for (const m of l.matchAll(new RegExp('(?<!\\d)' + DATE, 'g'))) if (iso(m[0]) && iso(m[0]) !== birth) all.add(iso(m[0]));
+    if (all.size === 1) { date = [...all][0]; note('date', 'Datum nicht als Rechnungsdatum bezeichnet'); }
+  }
+  const today = new Date(), now = `${today.getFullYear()}-${two(today.getMonth() + 1)}-${two(today.getDate())}`;
+  if (date && (date > now || date < '1990')) note('date', 'Ungewöhnliches Rechnungsdatum');
+
+  // Betrag
+  const T1 = /(Rechnungs(?:end|gesamt)?betrag|Gesamt(?:rechnungs|end|brutto)?betrag|(?:Gesamt|Rechnungs|End|Brutto)summe|Endbetrag|Bruttobetrag|Zahlbetrag|Zahlungsbetrag|Gesamthonorar|Summe gesamt|Gesamt brutto|zu zahlen(?:der Betrag)?|zu überweisen(?:der Betrag)?)/i;
+  const T2 = /(?:^|\t| )(Gesamt|Summe|Total|Betrag|Honorar|Insgesamt)(?!\p{L})/iu;
+  const SKIP = /zwischensumme|übertrag|netto(?!.*brutto)|mahngeb/i;
+  const pick = re => {
+    const r = [];
+    lines.forEach((l, i) => {
+      const m = re.exec(l);
+      if (!m || SKIP.test(l)) return;
+      let a = amounts(l.slice(m.index + m[0].length)), fresh = true;
+      if (!a.length) {
+        const at = m.index + (/^\s/.test(m[0]) ? 1 : 0);
+        a = amounts(next(i, at)); fresh = false;
+        if (l.includes('\t') && i + 1 < lines.length && amounts(next(i + 1, lines[i + 1].split('\t').slice(0, l.slice(0, at).split('\t').length).join('\t').length)).length) return; // Spalte mit Einzelposten
+      }
+      if (!a.length) return;
+      const cur = a.filter(x => x.cur), use = cur.length ? cur : a;
+      const best = cur.length ? use[0] : use.at(-1);
+      r.push({ ...best, key: m[1].toLowerCase(), below: !fresh, many: fresh && new Set(use.map(x => x.c)).size > 1 });
+    });
+    return r;
+  };
+  let cand = pick(T1), cents = null;
+  if (!cand.length) {
+    cand = pick(T2).slice(-1);
+    if (cand.length && cand[0].below) note('amt', 'Betrag nicht als Rechnungsbetrag bezeichnet');
+  }
+  if (cand.length) {
+    const best = cand.find(x => x.key.startsWith('rechnungs')) || cand.at(-1);
+    cents = best.c;
+    if (best.many || new Set(cand.map(x => x.c)).size > 1) note('amt', 'Mehrere mögliche Beträge gefunden');
+    if (best.split) note('amt', 'Betrag enthält ein Leerzeichen, bitte vergleichen');
+  } else {
+    const all = lines.flatMap(amounts);
+    if (all.length) { cents = Math.max(...all.map(a => a.c)); note('amt', 'Kein Gesamtbetrag gefunden, höchster Einzelbetrag eingesetzt'); }
+  }
+  if (cents !== null && cents <= 0) note('amt', 'Betrag ist null oder negativ');
+
+  const all = lines.join('\n');
+  if (/\bCHF\b|\bUSD\b|\$/.test(all)) note('amt', 'Andere Währung im Dokument');
+  if (/storno|gutschrift|rechnungskorrektur|korrekturrechnung/i.test(all)) note('amt', 'Storno, Gutschrift oder Korrektur');
+  if (/mahnung|zahlungserinnerung/i.test(all)) note('amt', 'Evtl. Mahnung statt Rechnung');
+  const nr = (/(?:Rechnungs?-?(?:nummer|nr\.?)|Rechnung Nr\.?|R(?:e|g)\.?-?Nr\.?)[ \t]*[:.]?[ \t]*([A-Z0-9][A-Z0-9\/_-]*\d[A-Z0-9\/_-]*)/i.exec(all) || [])[1] || '';
+  return { name, birth, date, cents, nr, issues };
+}
+
+/* ---------- Daten und Anzeige ---------- */
+let rows = [], lfd = 0;
+const euro = c => (c / 100).toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €';
+const coll = new Intl.Collator('de', { sensitivity: 'base' });
+const keyOf = n => n.toLocaleLowerCase('de').replace(/[\s\-.]+/g, ' ').replace(/ ?, ?/g, ',').trim();
+const fold = n => keyOf(n).replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss').normalize('NFD').replace(/\p{M}/gu, '');
+function el(tag, props = {}, ...kids) {
+  const e = document.createElement(tag);
+  Object.assign(e, props); e.append(...kids);
+  return e;
+}
+function near(a, b) { // höchstens ein Buchstabe Unterschied
+  if (a === b) return true;
+  if (Math.abs(a.length - b.length) > 1) return false;
+  let i = 0; while (i < a.length && a[i] === b[i]) i++;
+  return a.slice(i + 1) === b.slice(i + 1) || a.slice(i) === b.slice(i + 1) || a.slice(i + 1) === b.slice(i);
+}
+
+function addRow(r) {
+  const inp = (type, value, label, set) => {
+    const i = el('input', { type, value, autocomplete: 'off', spellcheck: false, ariaLabel: `${label} für ${r.file}` });
+    i.onchange = () => { set(i); r.edited = true; update(); };
+    return i;
+  };
+  r.ui = {
+    name: inp('text', r.name, 'Name', i => { r.name = parseName(i.value) || i.value.trim(); i.value = r.name; }),
+    birth: inp('date', r.birth, 'Geburtsdatum', i => { r.birth = i.value; }),
+    date: inp('date', r.date, 'Rechnungsdatum', i => { r.date = i.value; r.issues = r.issues.filter(x => x.f !== 'date'); }),
+    amt: inp('text', r.cents === null ? '' : euro(r.cents).replace(' €', ''), 'Betrag', i => {
+      const ok = /^\s*[-–−]?\s*(\d{1,3}(\.\d{3})+|\d+)(,\d{2})?\s*(€|EUR)?\s*$/i.test(i.value);
+      r.cents = ok ? money(i.value) : null;
+      if (ok) { i.value = euro(r.cents).replace(' €', ''); r.issues = r.issues.filter(x => x.f !== 'amt'); }
+    }),
+    msg: el('td'),
+    ok: el('button', { textContent: 'Geprüft', onclick() { r.ok = r.sig; update(); } }),
+    out: el('button', { onclick() { r.out = !r.out; update(); } }),
+  };
+  const u = r.ui;
+  u.amt.className = 'num'; u.amt.inputMode = 'decimal';
+  u.tr = el('tr', {}, el('td', { textContent: r.file }), el('td', {}, u.name), el('td', { className: 'geb' }, u.birth), el('td', {}, u.date), el('td', {}, u.amt), u.msg, el('td', { className: 'act' }, u.ok, u.out));
+}
+
+function groups() {
+  const m = new Map();
+  for (const r of rows) if (r.state === 'ok') {
+    if (!m.has(r.key)) m.set(r.key, { key: r.key, name: r.name, birth: r.twin ? r.birth : '', twin: r.twin, rows: [] });
+    m.get(r.key).rows.push(r);
+  }
+  const g = [...m.values()].sort((a, b) => coll.compare(a.name, b.name) || a.birth.localeCompare(b.birth));
+  for (const x of g) { x.rows.sort((a, b) => a.date.localeCompare(b.date)); x.sum = x.rows.reduce((s, r) => s + r.cents, 0); }
+  return g;
+}
+
+const abgewaehlt = new Set();
+function update() {
+  const births = new Map(), seen = new Map(), nrs = new Map(), act = rows.filter(r => !r.out);
+  for (const r of act) if (r.name && r.birth) { const k = keyOf(r.name); births.set(k, (births.get(k) || new Set()).add(r.birth)); }
+  for (const r of [...rows].sort((a, b) => a.id - b.id)) {
+    const k = keyOf(r.name), iss = r.issues.map(x => x.t);
+    r.twin = (births.get(k) || new Set()).size > 1;
+    r.key = k + (r.twin ? '|' + r.birth : '');
+    const miss = [];
+    if (!/^[^,]*\p{L}[^,]*,[^,]*\p{L}/u.test(r.name)) miss.push('Name');
+    if (!r.date) miss.push('Rechnungsdatum');
+    if (r.cents === null) miss.push('Betrag');
+    if (r.err && !r.edited) iss.push(r.err);
+    if (r.twin && !r.birth) iss.push('Mehrere Patienten mit diesem Namen, Geburtsdatum ergänzen');
+    if (!r.out) {
+      const d = [r.key, r.date, r.cents].join('|');
+      const twin = (!miss.length && seen.get(d)) || (r.nr && nrs.get(r.nr));
+      if (twin) iss.push(`Möglicherweise doppelt: ${twin}`);
+      seen.set(d, r.file); if (r.nr) nrs.set(r.nr, r.file);
+    }
+    r.sig = iss.join('|');
+    r.state = r.out ? 'out' : miss.length || (iss.length && r.ok !== r.sig) ? 'check' : 'ok';
+    const u = r.ui;
+    u.tr.className = r.state === 'check' ? 'check' : r.state === 'ok' ? '' : 'out';
+    u.msg.className = r.state === 'check' ? 'msg' : r.state === 'ok' ? 'good' : '';
+    u.msg.textContent = r.state === 'out' ? 'Ausgeschlossen' : r.state === 'ok' ? (iss.length ? 'Geprüft' : 'Erkannt')
+      : [miss.length ? 'Fehlt: ' + miss.join(', ') : '', ...iss].filter(Boolean).join('. ');
+    u.ok.hidden = r.state !== 'check' || miss.length > 0;
+    u.out.textContent = r.out ? 'Wieder aufnehmen' : 'Ausschließen';
+  }
+  const anyTwin = rows.some(r => r.twin);
+  document.querySelectorAll('.geb').forEach(e => { e.hidden = !anyTwin; });
+
+  const n = s => rows.filter(r => r.state === s).length, open = n('check');
+  $('pruef').hidden = $('erg').hidden = !rows.length;
+  $('pInfo').textContent = `${rows.length} Dateien: ${n('ok')} übernommen, ${open} zu prüfen, ${n('out')} ausgeschlossen.`;
+  $('sperre').hidden = !open;
+  $('sperre').textContent = `Noch ${open} ${open === 1 ? 'Rechnung' : 'Rechnungen'} in Schritt 2 prüfen oder ausschließen. Danach lässt sich das Word-Dokument erstellen.`;
+
+  const g = groups(), sel = g.filter(x => !abgewaehlt.has(x.key));
+  const count = sel.reduce((s, x) => s + x.rows.length, 0);
+  $('export').disabled = !!open || !sel.length;
+  $('gesamt').textContent = g.length ? `Ausgewählt: ${sel.length} ${sel.length === 1 ? 'Patient' : 'Patienten'}, ${count} ${count === 1 ? 'Rechnung' : 'Rechnungen'}, ${euro(sel.reduce((s, x) => s + x.sum, 0))}` : 'Noch keine Rechnungen übernommen.';
+
+  $('patienten').replaceChildren(...g.map(x => {
+    const box = el('input', { type: 'checkbox', checked: !abgewaehlt.has(x.key), onchange() { this.checked ? abgewaehlt.delete(x.key) : abgewaehlt.add(x.key); update(); } });
+    return el('div', { className: 'pat' },
+      el('div', {}, el('label', {}, box, titel(x)), el('button', { textContent: 'Nur diesen Patienten als Word', disabled: !!open, onclick: () => save([x]) })),
+      el('table', {}, el('thead', {}, el('tr', {}, el('th', { textContent: 'Rechnungsdatum' }), el('th', { className: 'num', textContent: 'Rechnungsbetrag' }))),
+        el('tbody', {}, ...x.rows.map(r => el('tr', {}, el('td', { textContent: deDate(r.date) }), el('td', { className: 'num', textContent: euro(r.cents) }))),
+          el('tr', { className: 'sum' }, el('td', { textContent: `Gesamt (${anz(x)})` }), el('td', { className: 'num', textContent: euro(x.sum) })))));
+  }));
+
+  const hints = [];
+  for (let i = 0; i < g.length; i++) for (let j = i + 1; j < g.length; j++) {
+    const a = g[i], b = g[j];
+    if (keyOf(a.name) === keyOf(b.name) || !near(fold(a.name), fold(b.name))) continue;
+    const join = (to, from) => el('button', { textContent: `Alles unter „${to.name}“`, onclick() { from.rows.forEach(r => { r.name = to.name; r.ui.name.value = to.name; }); update(); } });
+    hints.push(el('div', { className: 'note' }, el('p', { textContent: `Ähnliche Namen: „${a.name}“ und „${b.name}“. Nur zusammenführen, wenn es dieselbe Person ist.` }), join(a, b), ' ', join(b, a)));
+  }
+  $('aehnlich').replaceChildren(...hints);
+}
+const anz = x => `${x.rows.length} ${x.rows.length === 1 ? 'Rechnung' : 'Rechnungen'}`;
+const titel = x => x.name + (x.twin ? x.birth ? `, geb. ${deDate(x.birth)}` : ' (Geburtsdatum unbekannt)' : '');
+
+async function load(files) {
+  const list = [...files].filter(f => !f.name.startsWith('~$') && !f.name.startsWith('.'));
+  const word = list.filter(f => /\.docx?$/i.test(f.name));
+  let i = 0;
+  for (const f of word) {
+    $('lade').textContent = `Lese ${++i} von ${word.length} …`;
+    const r = { id: lfd++, file: f.name, name: '', birth: '', date: '', cents: null, nr: '', issues: [] };
+    try { Object.assign(r, analyse(await readWord(f))); } // Dokumenttext wird danach verworfen
+    catch (e) { r.err = e instanceof RangeError || e instanceof TypeError ? 'Datei ist beschädigt oder nicht lesbar' : e.message; }
+    addRow(r); rows.push(r);
+  }
+  update();
+  rows.sort((a, b) => (b.state === 'check') - (a.state === 'check') || coll.compare(a.name, b.name) || a.date.localeCompare(b.date));
+  $('zeilen').replaceChildren(...rows.map(r => r.ui.tr));
+  update();
+  const skipped = list.length - word.length;
+  $('lade').textContent = `${word.length} Word-Dateien gelesen.` + (skipped ? ` ${skipped} andere Dateien wurden übersprungen.` : '');
+}
+
+/* ---------- Word-Dokument schreiben ---------- */
+function crc(u) {
+  let c = -1;
+  for (const b of u) { c ^= b; for (let k = 0; k < 8; k++) c = (c >>> 1) ^ (0xEDB88320 & -(c & 1)); }
+  return ~c >>> 0;
+}
+function zip(files) {
+  const enc = new TextEncoder(), parts = [], dir = []; let off = 0;
+  for (const [name, text] of files) {
+    const n = enc.encode(name), d = enc.encode(text), h = new DataView(new ArrayBuffer(30)), c = new DataView(new ArrayBuffer(46)), sum = crc(d);
+    h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(12, 0x21, true);
+    h.setUint32(14, sum, true); h.setUint32(18, d.length, true); h.setUint32(22, d.length, true); h.setUint16(26, n.length, true);
+    c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(14, 0x21, true);
+    c.setUint32(16, sum, true); c.setUint32(20, d.length, true); c.setUint32(24, d.length, true); c.setUint16(28, n.length, true); c.setUint32(42, off, true);
+    parts.push(h, n, d); dir.push(c, n); off += 30 + n.length + d.length;
+  }
+  const size = dir.reduce((s, x) => s + x.byteLength, 0), e = new DataView(new ArrayBuffer(22));
+  e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true); e.setUint32(12, size, true); e.setUint32(16, off, true);
+  return new Blob([...parts, ...dir, e], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
+}
+const esc = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, '');
+function buildDocx(list, newPage) {
+  const NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"';
+  const head = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
+  const P = (t, pr = '', b) => `<w:p>${pr ? `<w:pPr>${pr}</w:pPr>` : ''}<w:r>${b ? '<w:rPr><w:b/></w:rPr>' : ''}<w:t xml:space="preserve">${esc(t)}</w:t></w:r></w:p>`;
+  const tr = (a, b, bold, hdr, keep) => `<w:tr><w:trPr><w:cantSplit/>${hdr ? '<w:tblHeader/>' : ''}</w:trPr>` + [a, b].map((t, i) =>
+    `<w:tc><w:tcPr><w:tcW w:w="${i ? 3000 : 4200}" w:type="dxa"/>${hdr ? '<w:shd w:val="clear" w:color="auto" w:fill="E6EEEE"/>' : ''}</w:tcPr>${P(t, (keep ? '<w:keepNext/>' : '') + '<w:spacing w:before="40" w:after="40"/>' + (i ? '<w:jc w:val="right"/>' : ''), bold)}</w:tc>`).join('') + '</w:tr>';
+  let body = P('Rechnungsübersicht', '<w:pStyle w:val="Title"/>') + P(`Erstellt am ${new Date().toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' })}`);
+  list.forEach((x, i) => {
+    body += P(titel(x), '<w:pStyle w:val="Heading1"/>' + (newPage && i ? '<w:pageBreakBefore/>' : ''));
+    body += '<w:tbl><w:tblPr><w:tblW w:w="7200" w:type="dxa"/><w:tblBorders><w:top w:val="single" w:sz="4" w:color="9FB0B3"/><w:bottom w:val="single" w:sz="4" w:color="9FB0B3"/><w:insideH w:val="single" w:sz="4" w:color="CFD9DA"/></w:tblBorders><w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid><w:gridCol w:w="4200"/><w:gridCol w:w="3000"/></w:tblGrid>'
+      + tr('Rechnungsdatum', 'Rechnungsbetrag', true, true, true)
+      + x.rows.map((r, k) => tr(deDate(r.date), euro(r.cents), false, false, k === x.rows.length - 1)).join('')
+      + tr(`Gesamt (${anz(x)})`, euro(x.sum), true) + '</w:tbl>';
+  });
+  if (list.length > 1) body += P(`Summe aller ${list.length} Patienten: ${euro(list.reduce((s, x) => s + x.sum, 0))} (${list.reduce((s, x) => s + x.rows.length, 0)} Rechnungen)`, '<w:spacing w:before="360"/>', true);
+  else body += '<w:p/>';
+  const fld = f => `<w:fldSimple w:instr=" ${f} "><w:r><w:t>1</w:t></w:r></w:fldSimple>`, txt = t => `<w:r><w:t xml:space="preserve">${t}</w:t></w:r>`;
+  const style = (id, name, sz, before) => `<w:style w:type="paragraph" w:styleId="${id}"><w:name w:val="${name}"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:before="${before}" w:after="100"/>${id === 'Heading1' ? '<w:outlineLvl w:val="0"/>' : ''}</w:pPr><w:rPr><w:b/><w:color w:val="0B5C63"/><w:sz w:val="${sz}"/></w:rPr></w:style>`;
+  const CT = 'application/vnd.openxmlformats-officedocument.wordprocessingml.', RT = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/', PK = 'http://schemas.openxmlformats.org/package/2006/';
+  return zip([
+    ['[Content_Types].xml', `${head}<Types xmlns="${PK}content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="${CT}document.main+xml"/><Override PartName="/word/styles.xml" ContentType="${CT}styles+xml"/><Override PartName="/word/footer1.xml" ContentType="${CT}footer+xml"/></Types>`],
+    ['_rels/.rels', `${head}<Relationships xmlns="${PK}relationships"><Relationship Id="rId1" Type="${RT}officeDocument" Target="word/document.xml"/></Relationships>`],
+    ['word/_rels/document.xml.rels', `${head}<Relationships xmlns="${PK}relationships"><Relationship Id="rId1" Type="${RT}styles" Target="styles.xml"/><Relationship Id="rId2" Type="${RT}footer" Target="footer1.xml"/></Relationships>`],
+    ['word/styles.xml', `${head}<w:styles ${NS}><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:cs="Calibri"/><w:sz w:val="22"/><w:lang w:val="de-DE"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="80"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>${style('Title', 'Title', 36, 0)}${style('Heading1', 'heading 1', 26, 360)}</w:styles>`],
+    ['word/footer1.xml', `${head}<w:ftr ${NS}><w:p><w:pPr><w:jc w:val="center"/></w:pPr>${txt('Vertraulich · Seite ')}${fld('PAGE')}${txt(' von ')}${fld('NUMPAGES')}</w:p></w:ftr>`],
+    ['word/document.xml', `${head}<w:document ${NS}><w:body>${body}<w:sectPr><w:footerReference w:type="default" r:id="rId2"/><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1247" w:right="1247" w:bottom="1247" w:left="1247" w:header="708" w:footer="567" w:gutter="0"/></w:sectPr></w:body></w:document>`],
+  ]);
+}
+function save(list) {
+  const who = list.length === 1 ? '_' + list[0].name.replace(/[^\p{L}\d]+/gu, '_') : '';
+  const a = el('a', { href: URL.createObjectURL(buildDocx(list, $('seite').checked)), download: `Rechnungsuebersicht${who}.docx` });
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+}
+
+/* ---------- Bedienung ---------- */
+$('bDatei').onclick = () => $('fDatei').click();
+$('bOrdner').onclick = () => $('fOrdner').click();
+$('fDatei').onchange = $('fOrdner').onchange = async e => { const f = [...e.target.files]; e.target.value = ''; await load(f); };
+$('export').onclick = () => save(groups().filter(x => !abgewaehlt.has(x.key)));
+$('leeren').onclick = () => {
+  if (rows.length && !confirm('Alle eingelesenen Angaben aus diesem Fenster löschen? Die Word-Dateien bleiben unverändert.')) return;
+  rows = []; abgewaehlt.clear(); $('zeilen').replaceChildren(); $('lade').textContent = ''; update();
+};
+addEventListener('dragover', e => { e.preventDefault(); $('drop').classList.add('over'); });
+addEventListener('dragleave', e => { if (!e.relatedTarget) $('drop').classList.remove('over'); });
+async function tree(entry) {
+  if (entry.isFile) return [await new Promise((a, b) => entry.file(a, b))];
+  const rd = entry.createReader(), out = [];
+  for (;;) {
+    const part = await new Promise((a, b) => rd.readEntries(a, b));
+    if (!part.length) return out;
+    for (const x of part) out.push(...await tree(x));
+  }
+}
+addEventListener('drop', async e => {
+  e.preventDefault(); $('drop').classList.remove('over');
+  const ent = [...e.dataTransfer.items].map(i => i.webkitGetAsEntry && i.webkitGetAsEntry()).filter(Boolean);
+  const files = [...e.dataTransfer.files];
+  await load(ent.length ? (await Promise.all(ent.map(tree))).flat() : files);
+});
+</script>
+</body>
+</html>
