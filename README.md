@@ -18,6 +18,7 @@ Eine Installation oder Internetverbindung ist nicht nötig.
 
 - Name, Datum und Betrag werden anhand üblicher Bezeichnungen erkannt. Unsichere Treffer werden markiert, trotzdem kann auch ein nicht markierter Wert falsch sein. Bei jeder neuen Vorlage zuerst einige Ergebnisse mit den Originalen vergleichen.
 - Eine Datei wird als eine Rechnung behandelt.
+- In Word eingebettete Excel-Tabellen werden gelesen. Ist eine Tabelle nur als Bild eingefügt, muss der Betrag von Hand eingetragen werden.
 - Zwei Patienten mit gleichem Namen lassen sich nur trennen, wenn das Geburtsdatum in den Rechnungen steht.
 - Nicht gelesen werden gescannte Bilder, kennwortgeschützte Dateien und Word-Formate vor Word 97.
 

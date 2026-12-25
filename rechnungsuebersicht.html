@@ -2,10 +2,10 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-zwUSyuUzlVwVnnbD0FsGh1bZMTxAdSCQwhandtczA88='; style-src 'sha256-jiVd8oJLzUK+WDKfsvAMB8OYnPbmXkjvYS/iNwGcOak='; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-u3QS40rQJKXy5dKO6+I9FOUaKsWRugFPkTHnRRc46tw='; style-src 'sha256-jiVd8oJLzUK+WDKfsvAMB8OYnPbmXkjvYS/iNwGcOak='; connect-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Rechnungsübersicht</title>
+<title>Rechnungsübersicht V2</title>
 <style>
 :root{--ink:#17262b;--soft:#52656b;--line:#cfd9da;--bg:#eef2f1;--card:#fff;--acc:#0b5c63;--warn:#8a4b00;--warnbg:#fff3df}
 *{box-sizing:border-box}
@@ -58,7 +58,7 @@ tr.out td{color:#7b8a8e}
 <body>
 <main>
 <header>
-<div><h1>Rechnungsübersicht</h1><div class="soft">Arbeitet nur auf diesem Computer. Beim Schließen des Fensters ist alles gelöscht.</div></div>
+<div><h1>Rechnungsübersicht V2</h1><div class="soft">Arbeitet nur auf diesem Computer. Beim Schließen des Fensters ist alles gelöscht.</div></div>
 <button id="leeren">Alles löschen</button>
 </header>
 
@@ -108,12 +108,12 @@ async function unzip(buf) {
     out[name] = { m: v.getUint16(p + 10, true), size: v.getUint32(p + 20, true), off: v.getUint32(p + 42, true) };
     p += 46 + len + v.getUint16(p + 30, true) + v.getUint16(p + 32, true);
   }
-  return { names: Object.keys(out), async text(name) {
+  return { names: Object.keys(out), async bytes(name) {
     const f = out[name], s = f.off + 30 + v.getUint16(f.off + 26, true) + v.getUint16(f.off + 28, true);
     let data = new Blob([u.subarray(s, s + f.size)]);
     if (f.m) data = data.stream().pipeThrough(new DecompressionStream('deflate-raw'));
-    return new Response(data).text();
-  } };
+    return new Uint8Array(await new Response(data).arrayBuffer());
+  }, async text(name) { return new TextDecoder().decode(await this.bytes(name)); } };
 }
 
 // Zeilen einer Tabelle: Absätze gleicher Höhe nebeneinander, Zellen durch Tab getrennt
@@ -178,12 +178,13 @@ async function readDocx(buf) {
   const z = await unzip(buf);
   if (!z.names.includes('word/document.xml')) throw Error('Kein Word-Dokument');
   const lines = xmlLines(await z.text('word/document.xml'));
+  for (const n of z.names.filter(n => /^word\/embeddings\/./.test(n))) lines.push('', ...await embedded(await z.bytes(n)));
   for (const n of z.names.filter(n => /^word\/(header|footer)\d*\.xml$/.test(n))) lines.push('', ...xmlLines(await z.text(n)));
   return lines;
 }
 
-/* ---------- .doc (Word 97-2003) lesen ---------- */
-function readDoc(buf) {
+// Behälterformat alter Office-Dateien: liefert alle enthaltenen Datenströme
+function cfb(buf) {
   const v = new DataView(buf), u = new Uint8Array(buf);
   const ss = 1 << v.getUint16(30, true), ms = 1 << v.getUint16(32, true), END = 0xFFFFFFFA;
   const at = s => (s + 1) * ss;
@@ -201,21 +202,137 @@ function readDoc(buf) {
     return len === undefined ? r : r.slice(0, len);
   }
   const big = (s, len) => chain(s, fat, ss, u, at, len);
-  const dir = big(v.getUint32(48, true)), dv = new DataView(dir.buffer), ent = {};
+  const dir = big(v.getUint32(48, true)), dv = new DataView(dir.buffer), ent = [];
   for (let p = 0; p + 128 <= dir.length; p += 128) {
-    const n = dv.getUint16(p + 64, true);
-    if (n > 2) ent[new TextDecoder('utf-16le').decode(dir.subarray(p, p + n - 2))] = { s: dv.getUint32(p + 116, true), len: dv.getUint32(p + 120, true) };
+    const n = dv.getUint16(p + 64, true), link = o => dv.getUint32(p + o, true);
+    ent.push({ name: n > 2 ? new TextDecoder('utf-16le').decode(dir.subarray(p, p + n - 2)) : '', left: link(68), right: link(72), child: link(76), s: link(116), len: link(120) });
   }
-  if (ent.EncryptedPackage) throw Error('Datei ist mit einem Kennwort geschützt');
-  if (!ent.WordDocument) throw Error('Kein Word-Dokument');
+  const main = {}, todo = [ent[0].child], done = new Set(); // oberste Ebene, ohne eingebettete Objekte
+  while (todo.length) {
+    const k = todo.pop(), e = ent[k];
+    if (!e || done.has(k)) continue;
+    done.add(k); main[e.name] = e; todo.push(e.left, e.right);
+  }
   const mfb = big(v.getUint32(60, true)), mfv = new DataView(mfb.buffer), mfat = [];
   for (let i = 0; i + 4 <= mfb.length; i += 4) mfat.push(mfv.getUint32(i, true));
-  const root = big(ent['Root Entry'].s);
-  const stream = n => {
-    const e = ent[n];
-    if (!e) return new Uint8Array(0);
-    return e.len < v.getUint32(56, true) ? chain(e.s, mfat, ms, root, s => s * ms, e.len) : big(e.s, e.len);
+  const root = big(ent[0].s);
+  const read = e => !e ? new Uint8Array(0) : e.len < v.getUint32(56, true) ? chain(e.s, mfat, ms, root, s => s * ms, e.len) : big(e.s, e.len);
+  return { main, all: ent, read };
+}
+
+/* ---------- eingebettete Excel-Tabellen lesen ---------- */
+// Zellen -> Textzeilen. Der letzte Zahlenwert einer Summenzeile wird als Eurobetrag geschrieben.
+function sheetLines(cells, area) {
+  const byRow = new Map();
+  for (const [r, c, v] of cells) {
+    if (v === '' || (area && (r < area[0] || r > area[1] || c < area[2] || c > area[3]))) continue;
+    if (!byRow.has(r)) byRow.set(r, []);
+    byRow.get(r)[c] = v;
+  }
+  return [...byRow.keys()].sort((a, b) => a - b).map(k => {
+    const row = Array.from(byRow.get(k), v => v === undefined ? '' : v);
+    const total = row.some(v => typeof v === 'string' && /betrag|summe|gesamt|total|zahlen|überweisen|honorar/i.test(v));
+    const last = row.findLastIndex(v => typeof v === 'number');
+    return row.map((v, i) => typeof v === 'string' ? v.replace(/\s+/g, ' ').trim()
+      : total && i === last ? v.toFixed(2).replace('.', ',') + ' €' : Number.isInteger(v) ? String(v) : v.toFixed(2).replace('.', ',')).join('\t');
+  });
+}
+const colNo = s => [...s].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0) - 1;
+async function xlsxLines(z) {
+  const xml = async n => new DOMParser().parseFromString(z.names.includes(n) ? await z.text(n) : '<x/>', 'application/xml');
+  const tags = (d, n) => [...d.getElementsByTagNameNS('*', n)];
+  const text = e => tags(e, 't').filter(t => t.parentNode.localName !== 'rPh').map(t => t.textContent).join('');
+  const wb = await xml('xl/workbook.xml'), rel = await xml('xl/_rels/workbook.xml.rels');
+  const view = tags(wb, 'workbookView')[0], sheets = tags(wb, 'sheet');
+  const sheet = sheets[+(view && view.getAttribute('activeTab')) || 0] || sheets[0];
+  if (!sheet) return [];
+  const target = tags(rel, 'Relationship').find(e => e.getAttribute('Id') === sheet.getAttribute('r:id')).getAttribute('Target');
+  const strings = tags(await xml('xl/sharedStrings.xml'), 'si').map(text);
+  const cells = tags(await xml(target.startsWith('/') ? target.slice(1) : 'xl/' + target), 'c').map(c => {
+    const [, col, row] = /^([A-Z]+)(\d+)$/.exec(c.getAttribute('r')), t = c.getAttribute('t'), v = tags(c, 'v')[0];
+    const val = t === 'inlineStr' ? text(c) : !v || t === 'e' || t === 'b' ? '' : t === 's' ? strings[+v.textContent] || '' : t === 'str' ? v.textContent : +v.textContent;
+    return [+row - 1, colNo(col), val];
+  });
+  const m = /^\$?([A-Z]+)\$?(\d+):\$?([A-Z]+)\$?(\d+)$/.exec((tags(wb, 'oleSize')[0] || { getAttribute: () => '' }).getAttribute('ref'));
+  return sheetLines(cells, m && [m[2] - 1, m[4] - 1, colNo(m[1]), colNo(m[3])]); // nur der im Dokument sichtbare Bereich
+}
+function xlsLines(u) {
+  const v = new DataView(u.buffer, u.byteOffset, u.length), recs = [];
+  for (let p = 0; p + 4 <= u.length;) {
+    const t = v.getUint16(p, true), n = v.getUint16(p + 2, true);
+    if (p + 4 + n > u.length) break;
+    recs.push({ t, p: p + 4, n, at: p }); p += 4 + n;
+  }
+  if (recs.some(r => r.t === 0x2F)) throw Error('Eingebettete Excel-Tabelle ist mit einem Kennwort geschützt');
+  const starts = [], strings = []; let active = 0, area = null;
+  const chars = (p, n, wide) => new TextDecoder(wide ? 'utf-16le' : 'latin1').decode(u.subarray(p, p + n * (wide ? 2 : 1)));
+  recs.forEach((r, k) => {
+    if (r.t === 0x85) starts.push(v.getUint32(r.p, true));
+    if (r.t === 0x3D) active = v.getUint16(r.p + 10, true);
+    if (r.t === 0xDE) area = [v.getUint16(r.p + 2, true), v.getUint16(r.p + 4, true), u[r.p + 6], u[r.p + 7]];
+    if (r.t !== 0xFC) return;
+    const seg = [r]; while (recs[k + seg.length] && recs[k + seg.length].t === 0x3C) seg.push(recs[k + seg.length]); // lange Listen sind aufgeteilt
+    let g = 0, p = r.p + 8; const end = () => seg[g].p + seg[g].n;
+    const hop = () => { while (p >= end() && g < seg.length - 1) p = seg[++g].p; };
+    const skip = n => { while (n > 0) { hop(); const k = Math.min(n, end() - p); if (k <= 0) return; p += k; n -= k; } };
+    for (let c = v.getUint32(r.p + 4, true); c > 0; c--) {
+      hop(); if (p + 3 > end()) break;
+      let left = v.getUint16(p, true), f = u[p + 2], s = ''; p += 3;
+      let extra = 0;
+      if (f & 8) { extra += 4 * v.getUint16(p, true); p += 2; }
+      if (f & 4) { extra += v.getUint32(p, true); p += 4; }
+      while (left > 0) {
+        if (p >= end()) { if (g >= seg.length - 1) break; p = seg[++g].p; f = u[p++]; }
+        const k = Math.min(left, Math.floor((end() - p) / (f & 1 ? 2 : 1)));
+        if (k <= 0) break;
+        s += chars(p, k, f & 1); p += k * (f & 1 ? 2 : 1); left -= k;
+      }
+      skip(extra); strings.push(s);
+    }
+  });
+  const rk = p => {
+    const x = v.getInt32(p, true); let n;
+    if (x & 2) n = x >> 2; else { const d = new DataView(new ArrayBuffer(8)); d.setInt32(4, x & -4, true); n = d.getFloat64(0, true); }
+    return x & 1 ? n / 100 : n;
   };
+  const cells = []; let depth = 0, last = null;
+  for (const r of recs.slice(recs.findIndex(r => r.at === (starts[active] ?? starts[0])))) {
+    if (r.t === 0x809) depth++;
+    if (r.t === 0x0A && --depth === 0) break;
+    if (depth !== 1) continue;
+    const p = r.p, row = r.n >= 4 && v.getUint16(p, true), col = r.n >= 4 && v.getUint16(p + 2, true);
+    if (r.t === 0xFD) cells.push([row, col, strings[v.getUint32(p + 6, true)] || '']);
+    if (r.t === 0x204) cells.push([row, col, chars(p + 9, v.getUint16(p + 6, true), u[p + 8] & 1)]);
+    if (r.t === 0x203) cells.push([row, col, v.getFloat64(p + 6, true)]);
+    if (r.t === 0x27E) cells.push([row, col, rk(p + 6)]);
+    if (r.t === 0xBD) for (let c = 0; c < (r.n - 6) / 6; c++) cells.push([row, col + c, rk(p + 6 + 6 * c)]);
+    if (r.t === 6) { if (v.getUint16(p + 12, true) !== 0xFFFF) cells.push([row, col, v.getFloat64(p + 6, true)]); else last = u[p + 6] === 0 ? [row, col] : null; }
+    if (r.t === 0x207 && last) { cells.push([...last, chars(p + 3, v.getUint16(p, true), u[p + 2] & 1)]); last = null; }
+  }
+  return sheetLines(cells, area);
+}
+async function embedded(u) { // .xlsx, .xls oder ein Behälter mit einem davon
+  if (u[0] === 0x50 && u[1] === 0x4B) {
+    const z = await unzip(u.slice().buffer);
+    return z.names.includes('xl/workbook.xml') ? xlsxLines(z) : [];
+  }
+  if (u[0] !== 0xD0 || u[1] !== 0xCF) return [];
+  return objects(cfb(u.slice().buffer));
+}
+async function objects(c) {
+  const out = [];
+  for (const e of c.all) {
+    if (e.name === 'Workbook') out.push('', ...xlsLines(c.read(e)));
+    if (e.name === 'Package') out.push('', ...await embedded(c.read(e)));
+  }
+  return out;
+}
+
+/* ---------- .doc (Word 97-2003) lesen ---------- */
+async function readDoc(buf) {
+  const box = cfb(buf), ent = box.main, stream = n => box.read(ent[n]);
+  if (ent.EncryptedPackage) throw Error('Datei ist mit einem Kennwort geschützt');
+  if (!ent.WordDocument) throw Error('Kein Word-Dokument');
   const wd = stream('WordDocument'), w = new DataView(wd.buffer), flags = w.getUint16(10, true);
   if (w.getUint16(2, true) < 193) throw Error('Sehr altes Word-Format, bitte in Word als .docx speichern');
   if (flags & 0x100) throw Error('Datei ist mit einem Kennwort geschützt');
@@ -300,7 +417,7 @@ function readDoc(buf) {
     row();
     return lines;
   }
-  return [...story(0, iFtn), ...story(iTxb, text.length), '', ...story(iHdr, iAtn)];
+  return [...story(0, iFtn), ...story(iTxb, text.length), ...await objects(box), '', ...story(iHdr, iAtn)];
 }
 
 async function readWord(file) {
@@ -308,7 +425,7 @@ async function readWord(file) {
   const buf = await file.arrayBuffer(), h = new Uint8Array(buf.slice(0, 5));
   let lines;
   if (h[0] === 0x50 && h[1] === 0x4B) lines = await readDocx(buf);
-  else if (h[0] === 0xD0 && h[1] === 0xCF) lines = readDoc(buf);
+  else if (h[0] === 0xD0 && h[1] === 0xCF) lines = await readDoc(buf);
   else throw Error('Kein lesbares Word-Format, bitte in Word als .docx speichern');
   return lines.map(l => l.normalize('NFC').replace(/[\u00a0\u2007]/g, ' ').replace(/\u00ad/g, '').replace(/ +/g, ' ').trimEnd()).filter(l => l.trim());
 }
@@ -563,6 +680,7 @@ function update() {
     if (!/^[^,]*\p{L}[^,]*,[^,]*\p{L}/u.test(r.name)) miss.push('Name');
     if (!r.date) miss.push('Rechnungsdatum');
     if (r.cents === null) miss.push('Betrag');
+    if (r.cents === null && !r.err) iss.push('Kein Betrag lesbar, die Tabelle ist evtl. nur als Bild eingefügt');
     if (r.err && !r.edited) iss.push(r.err);
     if (r.twin && !r.birth) iss.push('Mehrere Patienten mit diesem Namen, Geburtsdatum ergänzen');
     if (!r.out) {
