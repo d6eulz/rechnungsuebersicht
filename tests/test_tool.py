@@ -1,9 +1,10 @@
 """Prüft das Tool mit ausschließlich erfundenen Rechnungen.
-Benötigt: pip install python-docx playwright, dazu LibreOffice und Google Chrome."""
-import pathlib, re, subprocess, tempfile
+Benötigt: pip install python-docx openpyxl playwright, dazu LibreOffice und Google Chrome."""
+import pathlib, re, subprocess, tempfile, zipfile
 from docx import Document
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
+from openpyxl import Workbook
 from playwright.sync_api import sync_playwright
 
 HTML = pathlib.Path(__file__).parent.parent / "rechnungsuebersicht.html"
@@ -49,6 +50,16 @@ def datumsfeld(p):
     r("begin"); r(instr=' DATE \\@ "dd.MM.yyyy" '); r("separate"); r(text="11.11.2026"); r("end")
     d.add_paragraph("Rechnungsbetrag: 55,00 €"); d.save(p)
 
+def excel(p):
+    """Leistungstabelle als eingebettete Excel-Tabelle"""
+    d = Document()
+    for x in ["Behandelte Person: Vera Muster", "Rechnungsdatum: 20.01.2026", DIAG, "Bitte überweisen Sie den Rechnungsbetrag bis 04.02.2026"]: d.add_paragraph(x)
+    d.save(p); w = Workbook(); x = p.with_suffix(".xlsx")
+    for z in [["Datum", "Leistung", "Faktor", "Betrag"], [None, "Beratung", 2.3, 10.72], [None, None, "Rechnungsbetrag:", 571.57]]: w.active.append(z)
+    w.save(x)
+    with zipfile.ZipFile(p, "a") as f: f.write(x, "word/embeddings/tabelle.xlsx")
+    x.unlink()
+
 def erzeugen(o):
     alt = o / "alt"; alt.mkdir()
     a(o/"a1.docx", "Anna Müller", "15.01.2026", "1.234,56 €", "R-1")
@@ -60,7 +71,7 @@ def erzeugen(o):
     b(alt/"b2.docx", "Bernd Ärmel", "11.04.2026", "EUR 80,00", "2026/18")
     c(o/"c1.docx", "Zoe", "Zander", "31.12.2026", "80,00 €")
     c(alt/"c2.docx", "Zoe", "Zander", "01.01.2026", "20,50 €")
-    datumsfeld(o/"d1.docx"); datumsfeld(alt/"d2.docx")
+    datumsfeld(o/"d1.docx"); datumsfeld(alt/"d2.docx"); excel(o/"e1.docx")
     (o/"kaputt.doc").write_bytes(b"\xd0\xcf\x11\xe0 kein Word"); (o/"text.docx").write_text("kein Word")
     subprocess.run(["soffice", "--headless", "--convert-to", "doc:MS Word 97", "--outdir", o, *alt.glob("*.docx")], check=True, capture_output=True)
     return sorted(f for f in o.iterdir() if f.suffix in (".doc", ".docx"))
@@ -82,7 +93,7 @@ def main():
         soll = {"a1.docx": ("Müller, Anna", "2026-01-15", "1.234,56", "Erkannt"), "a2.doc": ("Müller, Anna", "2026-03-03", "65,44", "Erkannt"),
                 "a3.docx": ("Müller, Anna", "2025-01-15", "500,00", "Erkannt"),
                 "b1.docx": ("Ärmel, Bernd", "2026-02-10", "119,00", "Erkannt"), "b2.doc": ("Ärmel, Bernd", "2026-04-11", "80,00", "Erkannt"),
-                "c2.doc": ("Zander, Zoe", "2026-01-01", "20,50", "Erkannt")}
+                "c2.doc": ("Zander, Zoe", "2026-01-01", "20,50", "Erkannt"), "e1.docx": ("Muster, Vera", "2026-01-20", "571,57", "Erkannt")}
         for k, v in soll.items(): assert z[k] == v, (k, z[k])
         assert z["c1.docx"][:3] == ("Zander, Zoe", "2026-12-31", "80,00")
         for k, w in {"a4_doppelt.docx": "doppelt", "a5_storno.docx": "Storno", "d1.docx": "automatisches", "d2.doc": "automatisches", "kaputt.doc": "Fehlt", "text.docx": "Fehlt"}.items():
@@ -102,10 +113,10 @@ def main():
         with s.expect_download() as d: s.click("#export")
         ziel = pathlib.Path("/tmp") / d.value.suggested_filename; d.value.save_as(ziel)
         doc = Document(ziel); namen = [p.text for p in doc.paragraphs if p.style.name == "Heading 1"]
-        assert namen == ["Ärmel, Bernd", "Müller, Anna", "von der Heide, Clara", "Zander, Zoe"], namen
+        assert namen == ["Ärmel, Bernd", "Müller, Anna", "Muster, Vera", "von der Heide, Clara", "Zander, Zoe"], namen
         summen = [t.rows[-1].cells[1].text for t in doc.tables]
-        assert summen == ["199,00 €", "1.800,00 €", "55,00 €", "100,50 €"], summen
-        assert any("2.154,50 €" in p.text for p in doc.paragraphs)
+        assert summen == ["199,00 €", "1.800,00 €", "571,57 €", "55,00 €", "100,50 €"], summen
+        assert any("2.726,07 €" in p.text for p in doc.paragraphs)
         xml = subprocess.run(["unzip", "-p", ziel], capture_output=True, text=True).stdout
         for tabu in ["J06", "M54", "Infektion", "1980", "Musterweg", ".docx"]: assert tabu not in xml.replace("a4_doppelt", ""), tabu
         assert "J06" not in s.content() and "Infektion" not in s.content()
